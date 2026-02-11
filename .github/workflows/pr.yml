@@ -1,0 +1,92 @@
+name: PR Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+
+env:
+  IMAGE_NAME: gha-cache-test
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build test image (using cache)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: test
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:test
+          cache-from: type=gha
+
+      - name: Run tests
+        run: |
+          docker run --rm ${{ env.IMAGE_NAME }}:test pytest -v --tb=short
+
+      - name: Run tests with coverage
+        run: |
+          docker run --rm ${{ env.IMAGE_NAME }}:test pytest --cov=src --cov-report=term-missing
+
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build test image (using cache)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: test
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:test
+          cache-from: type=gha
+
+      - name: Check imports with Python
+        run: |
+          docker run --rm ${{ env.IMAGE_NAME }}:test python -c "from src.main import app; from src.utils import fibonacci; print('All imports OK')"
+
+  build-prod:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production image (using cache)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: production
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+
+      - name: Test production image starts
+        run: |
+          docker run -d --name test-app -p 8000:8000 ${{ env.IMAGE_NAME }}:latest
+          sleep 5
+          curl -f http://localhost:8000/health || exit 1
+          docker stop test-app
